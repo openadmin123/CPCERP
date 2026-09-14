@@ -967,6 +967,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                <div className="w-full border-b-2 border-slate-900 pb-4 mb-4 text-center">
                  <h1 className="text-2xl font-black tracking-widest uppercase">商品出库单 (OUTBOUND SLIP)</h1>
                  <p className="text-sm font-mono mt-1 font-bold tracking-widest">单号: {printTargetPO.orderNo}</p>
+                 <p className="text-sm font-mono mt-1 font-bold tracking-widest">合单序号: {printTargetPO.orderSequenceNo}</p>
                </div>
 
                <div className="w-full mb-6 grid grid-cols-2 text-sm">

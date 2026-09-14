@@ -53,3 +53,12 @@ test('new material form resets stock and import copy is not falsely atomic', () 
   assert.doesNotMatch(product, /原子性导入/);
   assert.doesNotMatch(product, /materials\[0\]\?\.id.*quantityPerPair !== 1\.0/);
 });
+
+test('outbound print template includes the merged sequence number', () => {
+  const source = read('src/components/OutboundModule.tsx');
+  const printTargetIndex = source.indexOf('id="print-outbound-target"');
+  assert.ok(printTargetIndex !== -1);
+  const printSection = source.slice(printTargetIndex, printTargetIndex + 5000);
+  assert.match(printSection, /合单序号/);
+  assert.match(printSection, /printTargetPO\.orderSequenceNo/);
+});
