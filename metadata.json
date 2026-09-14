@@ -1,0 +1,8 @@
+{
+  "name": "Remix: SoleStream ERP",
+  "description": "A micro ERP for footwear manufacturing that automates material calculations, BOM management, and purchase order tracking via a modern interface.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
