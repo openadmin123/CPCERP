@@ -412,6 +412,52 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
             #print-outbound-target {
               position: absolute; left: 0; top: 0; width: 100%;
               border: none !important; box-shadow: none !important;
+              font-size: 10px !important;
+              line-height: 1.2 !important;
+              page-break-inside: auto;
+            }
+            #print-outbound-target .print-outbound-header {
+              padding-bottom: 4px !important;
+              margin-bottom: 4px !important;
+            }
+            #print-outbound-target .print-outbound-header h1 {
+              font-size: 18px !important;
+              line-height: 1.1 !important;
+            }
+            #print-outbound-target .print-outbound-header p {
+              margin-top: 1px !important;
+            }
+            #print-outbound-target .print-outbound-meta {
+              margin-bottom: 4px !important;
+              font-size: 10px !important;
+            }
+            #print-outbound-target .print-outbound-meta p {
+              margin-bottom: 1px !important;
+            }
+            #print-outbound-target .print-outbound-table {
+              font-size: 9px !important;
+            }
+            #print-outbound-target .print-outbound-table th,
+            #print-outbound-target .print-outbound-table td {
+              padding: 3px !important;
+              line-height: 1.15 !important;
+              font-size: 9px !important;
+            }
+            #print-outbound-target .print-outbound-table thead {
+              display: table-header-group;
+            }
+            #print-outbound-target .print-outbound-table tr {
+              break-inside: avoid;
+              page-break-inside: avoid;
+            }
+            #print-outbound-target .print-outbound-table tfoot,
+            #print-outbound-target .print-outbound-signatures {
+              break-inside: avoid;
+              page-break-inside: avoid;
+            }
+            #print-outbound-target .print-outbound-signatures {
+              margin-top: 8px !important;
+              padding-top: 4px !important;
             }
           }
         `}
@@ -964,13 +1010,13 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
               id="print-outbound-target" 
               className="bg-white p-4 print:p-0 border border-slate-300 text-slate-900 rounded-lg shadow-sm font-sans mx-auto max-w-4xl print:max-w-none print:w-full"
             >
-               <div className="w-full border-b-2 border-slate-900 pb-4 mb-4 text-center">
+               <div className="print-outbound-header w-full border-b-2 border-slate-900 pb-4 mb-4 text-center">
                  <h1 className="text-2xl font-black tracking-widest uppercase">商品出库单 (OUTBOUND SLIP)</h1>
                  <p className="text-sm font-mono mt-1 font-bold tracking-widest">单号: {printTargetPO.orderNo}</p>
                  <p className="text-sm font-mono mt-1 font-bold tracking-widest">合单序号: {printTargetPO.orderSequenceNo}</p>
                </div>
 
-               <div className="w-full mb-6 grid grid-cols-2 text-sm">
+               <div className="print-outbound-meta w-full mb-6 grid grid-cols-2 text-sm">
                  <div>
                    <p className="mb-1"><b>款式名称:</b> {printTargetPO.productName}</p>
                    <p className="mb-1"><b>主物料SKU:</b> {printTargetPO.productSku}</p>
@@ -982,7 +1028,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                </div>
 
                <div className="w-full">
-                <table className="w-full text-left text-sm border-collapse">
+                <table className="print-outbound-table w-full text-left text-sm border-collapse">
                   <thead>
                     <tr className="border-y-2 border-slate-900 bg-slate-50 font-bold">
                       <th className="p-2 border border-slate-300 w-1/4">物料SKU</th>
@@ -1023,7 +1069,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
               </table>
               </div>
               
-              <div className="mt-8 flex justify-between text-xs text-slate-500 font-sans border-t border-slate-300 pt-4 break-inside-avoid">
+              <div className="print-outbound-signatures mt-8 flex justify-between text-xs text-slate-500 font-sans border-t border-slate-300 pt-4 break-inside-avoid">
                  <p>核准人 (Sign): _________________</p>
                  <p>收货人 (Sign): _________________</p>
               </div>
