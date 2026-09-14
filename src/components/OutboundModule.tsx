@@ -409,11 +409,17 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
               visibility: visible;
               color: #000 !important;
             }
+            .print-outbound-page {
+              position: absolute !important;
+              inset: 0 auto auto 0 !important;
+              width: 100% !important;
+              overflow: visible !important;
+            }
             #print-outbound-target {
-              position: absolute; left: 0; top: 0; width: 100%;
+              position: static; width: 100%;
               border: none !important; box-shadow: none !important;
-              font-size: 10px !important;
-              line-height: 1.2 !important;
+              font-size: 10.5pt !important;
+              line-height: 1.25 !important;
               page-break-inside: auto;
             }
             #print-outbound-target .print-outbound-header {
@@ -427,24 +433,35 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
             #print-outbound-target .print-outbound-header p {
               margin-top: 1px !important;
             }
+            #print-outbound-target .print-outbound-sequence {
+              color: #dc2626 !important;
+            }
             #print-outbound-target .print-outbound-meta {
               margin-bottom: 4px !important;
-              font-size: 10px !important;
+              font-size: 10.5pt !important;
             }
             #print-outbound-target .print-outbound-meta p {
               margin-bottom: 1px !important;
             }
             #print-outbound-target .print-outbound-table {
-              font-size: 9px !important;
+              table-layout: auto !important;
+              font-size: 10.5pt !important;
             }
             #print-outbound-target .print-outbound-table th,
             #print-outbound-target .print-outbound-table td {
-              padding: 3px !important;
-              line-height: 1.15 !important;
-              font-size: 9px !important;
+              padding: 1.2mm 1mm !important;
+              line-height: 1.2 !important;
+              font-size: 10.5pt !important;
+            }
+            #print-outbound-target .print-outbound-table .print-outbound-nowrap {
+              width: 1%;
+              white-space: nowrap;
             }
             #print-outbound-target .print-outbound-table thead {
               display: table-header-group;
+            }
+            #print-outbound-target .print-outbound-table tfoot {
+              display: table-row-group;
             }
             #print-outbound-target .print-outbound-table tr {
               break-inside: avoid;
@@ -987,7 +1004,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
 
       {/* Print / View Modal */}
       {printModalOpen && printTargetPO && (
-        <div className="animate-fade-in bg-white border border-slate-200 rounded-2xl p-4 sm:p-8 overflow-hidden print:p-0 print:border-none">
+        <div className="print-outbound-page animate-fade-in bg-white border border-slate-200 rounded-2xl p-4 sm:p-8 overflow-hidden print:p-0 print:border-none">
             
             <div className="flex justify-between items-center mb-6 border-b border-slate-200 pb-4 print:hidden">
               <button 
@@ -1013,7 +1030,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                <div className="print-outbound-header w-full border-b-2 border-slate-900 pb-4 mb-4 text-center">
                  <h1 className="text-2xl font-black tracking-widest uppercase">商品出库单 (OUTBOUND SLIP)</h1>
                  <p className="text-sm font-mono mt-1 font-bold tracking-widest">单号: {printTargetPO.orderNo}</p>
-                 <p className="text-sm font-mono mt-1 font-bold tracking-widest">合单序号: {printTargetPO.orderSequenceNo}</p>
+                 <p className="print-outbound-sequence text-sm font-mono mt-1 font-bold tracking-widest text-red-600">合单序号: {printTargetPO.orderSequenceNo}</p>
                </div>
 
                <div className="print-outbound-meta w-full mb-6 grid grid-cols-2 text-sm">
@@ -1031,11 +1048,11 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                 <table className="print-outbound-table w-full text-left text-sm border-collapse">
                   <thead>
                     <tr className="border-y-2 border-slate-900 bg-slate-50 font-bold">
-                      <th className="p-2 border border-slate-300 w-1/4">物料SKU</th>
-                      <th className="p-2 border border-slate-300 w-1/4">名称规格</th>
-                      <th className="p-2 border border-slate-300 text-right w-1/6">出库量</th>
-                      <th className="p-2 border border-slate-300 text-right w-1/6">出库价格(¥)</th>
-                      <th className="p-2 border border-slate-300 text-right w-1/6">单项合计(¥)</th>
+                      <th className="p-2 border border-slate-300">物料SKU</th>
+                      <th className="p-2 border border-slate-300">名称规格</th>
+                      <th className="print-outbound-nowrap p-2 border border-slate-300 text-right">出库量</th>
+                      <th className="print-outbound-nowrap p-2 border border-slate-300 text-right">出库价格(¥)</th>
+                      <th className="print-outbound-nowrap p-2 border border-slate-300 text-right">单项合计(¥)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-300">
@@ -1043,14 +1060,14 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                          <tr key={item.id} className="font-sans break-inside-avoid">
                             <td className="p-2 border border-slate-200 font-mono font-bold">{item.materialSku}</td>
                             <td className="p-2 border border-slate-200">{item.materialName}</td>
-                            <td className="p-2 border border-slate-200 text-right font-mono font-bold">
+                            <td className="print-outbound-nowrap p-2 border border-slate-200 text-right font-mono font-bold">
                               {Number(item.quantityNeeded || 0).toFixed(4)} {item.unit}
                             </td>
                             {/* CRITICAL MASKING: ONLY SHOW OUTBOUND PRICE */}
-                            <td className="p-2 border border-slate-200 text-right font-mono font-bold text-lg">
+                            <td className="print-outbound-nowrap p-2 border border-slate-200 text-right font-mono font-bold text-lg">
                               ¥{Number(item.outboundPrice || 0).toFixed(4)}
                             </td>
-                            <td className="p-2 border border-slate-200 text-right font-mono font-bold text-lg text-slate-800">
+                            <td className="print-outbound-nowrap p-2 border border-slate-200 text-right font-mono font-bold text-lg text-slate-800">
                               ¥{(Number(item.outboundPrice || 0) * (parseFloat(item.quantityNeeded) || 0)).toFixed(4)}
                             </td>
                          </tr>

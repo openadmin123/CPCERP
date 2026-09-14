@@ -61,4 +61,9 @@ test('outbound print template includes the merged sequence number', () => {
   const printSection = source.slice(printTargetIndex, printTargetIndex + 5000);
   assert.match(printSection, /合单序号/);
   assert.match(printSection, /printTargetPO\.orderSequenceNo/);
+  assert.match(printSection, /print-outbound-sequence[^>]*text-red-600/);
+  assert.match(source, /\.print-outbound-sequence[\s\S]*?color:\s*#dc2626\s*!important/);
+  assert.match(source, /\.print-outbound-table[\s\S]*?table-layout:\s*auto\s*!important/);
+  assert.match(source, /font-size:\s*10\.5pt\s*!important/);
+  assert.match(source, /\.print-outbound-table thead[\s\S]*?display:\s*table-header-group/);
 });
