@@ -33,6 +33,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
   const [priceStr, setPriceStr] = useState('0.00'); // Use string to prevent NaN on "."
   const [unit, setUnit] = useState('平方米');
   const [supplier, setSupplier] = useState('');
+  const [invoiceItemName, setInvoiceItemName] = useState('');
   const [imageUrl, setImageUrl] = useState('');
   const [stockStr, setStockStr] = useState('0');
 
@@ -74,6 +75,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
     setPriceStr('0.00');
     setUnit('双');
     setSupplier('');
+    setInvoiceItemName('');
     setImageUrl('');
     setStockStr('0');
     setShowFormModal(true);
@@ -86,6 +88,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
     setPriceStr(m.price.toString());
     setUnit(m.unit);
     setSupplier(m.supplier);
+    setInvoiceItemName(m.invoiceItemName || '');
     setImageUrl(m.imageUrl);
     setStockStr((m.stock || 0).toString());
     setShowFormModal(true);
@@ -96,8 +99,8 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
     const parsedPrice = parseFloat(priceStr);
     const parsedStock = parseFloat(stockStr);
     
-    if (!name || isNaN(parsedPrice) || parsedPrice <= 0 || !unit) {
-      showToast('请输入合法的材料名称、大于0的单价及单位', 'err');
+    if (!name || isNaN(parsedPrice) || parsedPrice <= 0 || !unit || !invoiceItemName.trim()) {
+      showToast('请输入材料名称、有效单价、单位和发票项目名称', 'err');
       return;
     }
 
@@ -109,6 +112,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
           price: Number(parsedPrice.toFixed(4)),
           unit,
           supplier,
+          invoiceItemName: invoiceItemName.trim(),
           imageUrl,
           stock: isNaN(parsedStock) ? 0 : parsedStock
         });
@@ -126,6 +130,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
           price: Number(parsedPrice.toFixed(4)),
           unit,
           supplier,
+          invoiceItemName: invoiceItemName.trim(),
           imageUrl,
           stock: isNaN(parsedStock) ? 0 : parsedStock
         });
@@ -176,8 +181,8 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
 
   const downloadMaterialTemplate = () => {
     const ws_data = [
-      ["材料SKU", "材料名称", "单价", "计量单位", "图片链接", "供应商归属分厂"],
-      ["MAT-TEST-01", "特级测试面料", "15.50", "码", "https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?w=150", "测试分厂"]
+      ["材料SKU", "材料名称", "单价", "计量单位", "图片链接", "供应商归属分厂", "发票项目名称"],
+      ["MAT-TEST-01", "特级测试面料", "15.50", "码", "https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?w=150", "测试分厂", "特级测试面料"]
     ];
     const ws = XLSX.utils.aoa_to_sheet(ws_data);
     const wb = XLSX.utils.book_new();
@@ -206,16 +211,17 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
         
         for (let i = 1; i < rows.length; i++) { // Skip header
             const row = rows[i].map(c => String(c).trim());
-            // Standard length: 6
+            // Standard length: 7
             const c_sku = row[0] || '';
             const c_name = row[1] || '';
             const c_price = parseFloat(row[2]);
             const c_unit = row[3] || '个';
             const c_image = row[4] || '';
             const c_supplier = row[5] || '批量导入自动生成';
+            const c_invoiceItemName = row[6] || '';
             
-            if (!c_sku || !c_name || isNaN(c_price)) {
-                errors.push(`第 ${i + 1} 行：SKU、名称必填，且单价必须是有效数字。`);
+            if (!c_sku || !c_name || !c_invoiceItemName || isNaN(c_price)) {
+                errors.push(`第 ${i + 1} 行：SKU、名称、发票项目名称必填，且单价必须是有效数字。`);
                 continue;
             }
             if (skuSet.has(c_sku.toLowerCase())) {
@@ -230,6 +236,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
                 price: c_price,
                 unit: c_unit,
                 supplier: c_supplier,
+                invoiceItemName: c_invoiceItemName,
                 imageUrl: c_image,
                 createdAt: new Date().toISOString()
             });
@@ -351,8 +358,93 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
     XLSX.writeFile(wb, "current_stock_data.xlsx");
   };
 
+  const downloadInvoiceItemData = () => {
+    const ws_data: string[][] = [
+      ["SKU", "材料名称", "发票项目"],
+      ...materials.map(m => [m.sku, m.name, m.invoiceItemName || ''])
+    ];
+    const ws = XLSX.utils.aoa_to_sheet(ws_data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Invoice Items");
+    XLSX.writeFile(wb, "material_invoice_items.xlsx");
+  };
+
+  const handleImportInvoiceItems = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const buffer = event.target?.result as ArrayBuffer;
+        if (!buffer) return;
+
+        const workbook = XLSX.read(buffer, { type: 'array' });
+        const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+        const jsonArr = XLSX.utils.sheet_to_json<any[]>(worksheet, { header: 1, defval: '' });
+        const rows = jsonArr.filter(row => row.some(cell => String(cell).trim() !== ''));
+        const errors: string[] = [];
+        const entries: { sku: string; invoiceItemName: string }[] = [];
+        const skuSet = new Set<string>();
+
+        for (let i = 1; i < rows.length; i++) {
+          const row = rows[i].map(c => String(c).trim());
+          const c_sku = row[0] || '';
+          const c_invoiceItemName = row[2] || '';
+          const skuKey = c_sku.toLowerCase();
+
+          if (!c_sku || !c_invoiceItemName) {
+            errors.push(`第 ${i + 1} 行：SKU 和发票项目名称不能为空。`);
+            continue;
+          }
+          if (skuSet.has(skuKey)) {
+            errors.push(`第 ${i + 1} 行：SKU '${c_sku}' 在文件中重复。`);
+            continue;
+          }
+
+          skuSet.add(skuKey);
+          entries.push({ sku: c_sku, invoiceItemName: c_invoiceItemName });
+        }
+
+        if (errors.length > 0) {
+          setImportErrors(errors);
+          setShowImportErrorsModal(true);
+        } else if (entries.length > 0) {
+          api.put('/materials/bulk-invoice-items', { entries })
+            .then(async (response) => {
+              await api.post('/logs', {
+                username: currentUser.username,
+                role: currentUser.role,
+                action: '批量更新发票项目',
+                details: `通过发票项目表更新了 ${response.data?.updatedCount || entries.length} 款材料。`
+              }).catch(err => console.error(err));
+              showToast(`成功更新 ${response.data?.updatedCount || entries.length} 条发票项目！`, 'success');
+              await loadMaterials();
+            })
+            .catch((err: any) => {
+              const errorData = err.response?.data;
+              if (errorData?.errors && Array.isArray(errorData.errors)) {
+                setImportErrors(errorData.errors);
+              } else {
+                setImportErrors([errorData?.error || err.message || '批量更新发票项目失败']);
+              }
+              setShowImportErrorsModal(true);
+            });
+        } else {
+          showToast('未导入任何数据，可能是文件格式不匹配或为空。', 'err');
+        }
+      } catch (error) {
+        showToast('解析文件时发生致命错误，请检查文件格式。', 'err');
+        console.error(error);
+      } finally {
+        e.target.value = '';
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+
   const handleCloseForm = () => {
-    const hasData = name || supplier || imageUrl || (priceStr !== '0.00' && priceStr !== '');
+    const hasData = name || supplier || invoiceItemName || imageUrl || (priceStr !== '0.00' && priceStr !== '');
     if (hasData) {
       setConfirmUnsavedModalOpen(true);
     } else {
@@ -366,7 +458,8 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
   const filteredMaterials = (Array.isArray(materials) ? materials : []).filter(m =>
     m.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     m.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (m.supplier && m.supplier.toLowerCase().includes(searchQuery.toLowerCase()))
+    (m.supplier && m.supplier.toLowerCase().includes(searchQuery.toLowerCase())) ||
+    (m.invoiceItemName && m.invoiceItemName.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const totalPages = Math.ceil(filteredMaterials.length / itemsPerPage);
@@ -424,12 +517,24 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex flex-col gap-1 items-end mr-2">
-            <button
-              onClick={downloadMaterialTemplate}
-              className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 underline whitespace-nowrap cursor-pointer"
-            >
-              下载导入模板
-            </button>
+            <div className="flex gap-2 justify-end">
+              <button
+                onClick={downloadMaterialTemplate}
+                className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 underline whitespace-nowrap cursor-pointer"
+              >
+                下载导入模板
+              </button>
+              <button
+                onClick={downloadInvoiceItemData}
+                className="text-[10px] text-amber-600 dark:text-amber-400 hover:text-amber-500 underline whitespace-nowrap cursor-pointer"
+              >
+                导出发票项目
+              </button>
+              <label className="text-[10px] text-amber-600 dark:text-amber-400 hover:text-amber-500 underline whitespace-nowrap cursor-pointer">
+                导入发票项目
+                <input type="file" accept=".xlsx, .xls" className="hidden" onChange={handleImportInvoiceItems} />
+              </label>
+            </div>
             <div className="flex gap-2 justify-end">
               <button
                 onClick={downloadBlankStockTemplate}
@@ -507,6 +612,7 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
                 <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400">参考图</th>
                 <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400">材料SKU</th>
                 <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400">材料名称</th>
+                <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400">发票项目</th>
                 <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400 text-right">当前库存</th>
                 <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400 text-right">计量单位</th>
                 <th className="p-4 text-sm font-semibold text-slate-500 dark:text-slate-400 text-right">材料单价</th>
@@ -543,6 +649,9 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
                   </td>
                   <td className="p-4 text-base font-bold text-slate-800 dark:text-slate-200">
                     {m.name}
+                  </td>
+                  <td className="p-4 text-base text-slate-600 dark:text-slate-400">
+                    {m.invoiceItemName || '未填写'}
                   </td>
                   <td className="p-4 text-base text-right font-mono font-bold">
                     <span className={(m.stock !== undefined && m.stock <= 0) ? "text-rose-500" : "text-emerald-600 dark:text-emerald-400"}>
@@ -673,6 +782,19 @@ export default function MaterialModule({ currentUser }: MaterialModuleProps) {
                     placeholder="如：头层进口黄牛皮"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 p-2 text-sm bg-white dark:bg-slate-950 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-semibold text-slate-500 dark:text-slate-300">
+                    发票项目名称 (必填)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="如：皮革、鞋材辅料"
+                    value={invoiceItemName}
+                    onChange={(e) => setInvoiceItemName(e.target.value)}
                     className="w-full rounded-xl border border-slate-200 dark:border-slate-800 p-2 text-sm bg-white dark:bg-slate-950 text-slate-800 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-indigo-500/20"
                   />
                 </div>

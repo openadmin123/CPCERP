@@ -22,6 +22,7 @@ export interface Material {
   price: number; // Unit price
   unit: string; // e.g., 米, 码, 平方米, 个, 双
   supplier: string;
+  invoiceItemName: string;
   stock?: number; // Current stock inventory
   createdAt: string;
   updatedAt: string;

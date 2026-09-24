@@ -50,6 +50,7 @@ export async function initDb() {
         table.string('unit').notNullable();
         table.string('supplier');
         table.string('image_url');
+        table.string('invoice_item_name').notNullable().defaultTo('');
         table.boolean('is_archived').defaultTo(false);
         table.decimal('stock', 12, 4).defaultTo(0);
         table.timestamps(true, true);
@@ -66,6 +67,13 @@ export async function initDb() {
       if (!hasStock) {
         await db.schema.table('materials', (table) => {
           table.decimal('stock', 12, 4).defaultTo(0);
+        });
+      }
+
+      const hasInvoiceItemName = await db.schema.hasColumn('materials', 'invoice_item_name');
+      if (!hasInvoiceItemName) {
+        await db.schema.table('materials', (table) => {
+          table.string('invoice_item_name').notNullable().defaultTo('');
         });
       }
     }
