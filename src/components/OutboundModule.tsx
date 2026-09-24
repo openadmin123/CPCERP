@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
-import { ClipboardList, ArrowLeft, Send, Printer, Search, PlayCircle, XCircle , Loader2 } from 'lucide-react';
+import { ClipboardList, ArrowLeft, Send, Printer, Search, PlayCircle, XCircle, Loader2, Download } from 'lucide-react';
 import BigNumber from 'bignumber.js';
 import { User } from '../types';
 import api from '../api';
 import ConfirmModal from './ConfirmModal';
+import * as XLSX from 'xlsx';
 
 interface OutboundModuleProps {
   currentUser: User;
@@ -274,6 +275,84 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
       setFinModalOpen(true);
     } catch (err) {
       showToast('获取财务数据失败', 'err');
+    }
+  };
+
+  const handleExportInvoiceItems = async () => {
+    if (!finTargetPO) return;
+
+    const seqNo = getSequenceNo(finTargetPO);
+    if (!seqNo) {
+      showToast('缺少订单序号，无法导出发票项目表', 'err');
+      return;
+    }
+
+    try {
+      const [itemsRes, materialsRes, templateRes] = await Promise.all([
+        api.get(`/orders/${encodeURIComponent(seqNo)}/items`),
+        api.get('/materials'),
+        fetch('/invoice_export_template.xlsx')
+      ]);
+
+      if (!templateRes.ok) {
+        throw new Error('发票项目模板加载失败');
+      }
+
+      const details = mergeOrderItems(Array.isArray(itemsRes.data) ? itemsRes.data : []);
+      if (details.length === 0) {
+        showToast('当前出库单没有可导出的物料明细', 'err');
+        return;
+      }
+
+      const currentMaterials = Array.isArray(materialsRes.data) ? materialsRes.data : [];
+      const materialBySku = new Map<string, any>(
+        currentMaterials.map((material: any) => [String(material.sku || '').trim().toLowerCase(), material])
+      );
+      const savedMarkup = Array.isArray(finTargetPO.markupData) ? finTargetPO.markupData : [];
+      const exportRows = details.map((item: any) => {
+        const sku = String(item.materialSku || '').trim();
+        const material = materialBySku.get(sku.toLowerCase());
+        const saved = savedMarkup.find((entry: any) => entry.materialId === item.materialId);
+        const quantity = Number(new BigNumber(item.quantityNeeded || 0).toFixed(2));
+        const unitPrice = Number(new BigNumber(saved?.outboundPrice || 0).toFixed(2));
+        const amount = Number(new BigNumber(item.quantityNeeded || 0).times(saved?.outboundPrice || 0).toFixed(2));
+
+        return [
+          material?.invoiceItemName || '',
+          '',
+          sku,
+          material?.unit || item.unit || '',
+          quantity,
+          unitPrice,
+          amount,
+          0.01,
+          '',
+          '',
+          ''
+        ];
+      });
+
+      const templateBuffer = await templateRes.arrayBuffer();
+      const workbook = XLSX.read(templateBuffer, { type: 'array', cellStyles: true });
+      const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+      XLSX.utils.sheet_add_aoa(worksheet, exportRows, { origin: 'A4' });
+
+      exportRows.forEach((row, rowIndex) => {
+        for (let columnIndex = 0; columnIndex < row.length; columnIndex += 1) {
+          const address = XLSX.utils.encode_cell({ r: rowIndex + 3, c: columnIndex });
+          const cell = worksheet[address];
+          if (cell && [4, 5, 6, 7].includes(columnIndex)) {
+            cell.z = '0.00';
+          }
+        }
+      });
+
+      const safeSeqNo = seqNo.replace(/[\\/:*?"<>|]/g, '-');
+      XLSX.writeFile(workbook, `发票项目导入_${safeSeqNo}.xlsx`, { cellStyles: true });
+      showToast(`已导出当前出库单 ${exportRows.length} 条发票项目`, 'success');
+    } catch (error: any) {
+      console.error('Export invoice items failed:', error);
+      showToast(error.message || '导出发票项目表失败', 'err');
     }
   };
 
@@ -947,7 +1026,18 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
 
               {/* Invoice standalone block */}
               <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-4 max-w-lg mx-auto w-full">
-                <h4 className="font-bold text-slate-700 dark:text-slate-300 text-sm">发票管理</h4>
+                <div className="flex items-center justify-between gap-3">
+                  <h4 className="font-bold text-slate-700 dark:text-slate-300 text-sm">发票管理</h4>
+                  <button
+                    type="button"
+                    onClick={handleExportInvoiceItems}
+                    disabled={isFinSaving}
+                    className="flex items-center gap-1.5 rounded-lg bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    导出发票项目表
+                  </button>
+                </div>
                 <div>
                   <label className="block text-xs font-bold text-slate-500 mb-1">发票号 (Invoice No.)</label>
                   <input 
