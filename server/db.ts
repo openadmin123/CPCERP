@@ -161,6 +161,7 @@ export async function initDb() {
         table.string('po_id').nullable();
         table.string('order_sequence_no').nullable(); // 暂时移除 unique 约束，等待手工清洗
         table.text('markup_data').defaultTo('[]');
+        table.text('calculation_data').nullable();
         table.boolean('is_printed').defaultTo(false);
         table.string('outbound_date').nullable();
         table.string('invoice_no').nullable();
@@ -170,6 +171,7 @@ export async function initDb() {
         table.string('shipping_img_url').nullable();
         table.string('payment_img_url').nullable();
         table.text('receipt_img_urls').nullable();
+        table.text('purchase_receipt_img_urls').nullable();
         table.text('order_nos').nullable();
         table.text('product_skus').nullable();
         table.text('product_names').nullable();
@@ -200,6 +202,18 @@ export async function initDb() {
       if (!hasReceiptImgUrls) {
         await db.schema.alterTable('outbound_orders', (table) => {
           table.text('receipt_img_urls').nullable();
+        });
+      }
+      const hasPurchaseReceiptImgUrls = await db.schema.hasColumn('outbound_orders', 'purchase_receipt_img_urls');
+      if (!hasPurchaseReceiptImgUrls) {
+        await db.schema.alterTable('outbound_orders', (table) => {
+          table.text('purchase_receipt_img_urls').nullable();
+        });
+      }
+      const hasCalculationData = await db.schema.hasColumn('outbound_orders', 'calculation_data');
+      if (!hasCalculationData) {
+        await db.schema.alterTable('outbound_orders', (table) => {
+          table.text('calculation_data').nullable();
         });
       }
       const hasOrderSequenceNo = await db.schema.hasColumn('outbound_orders', 'order_sequence_no');

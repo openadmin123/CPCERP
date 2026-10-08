@@ -69,7 +69,8 @@ const upload = multer({
 const uploadMiddleware = upload.fields([
   { name: 'shippingImg', maxCount: 3 },
   { name: 'paymentImg', maxCount: 3 },
-  { name: 'receiptImg', maxCount: 3 }
+  { name: 'receiptImg', maxCount: 3 },
+  { name: 'purchaseReceiptImg', maxCount: 3 }
 ]);
 const safeUpload = (req: express.Request, res: express.Response, next: express.NextFunction) => {
   uploadMiddleware(req, res, function (err) {
@@ -103,6 +104,7 @@ router.get('/', async (req, res) => {
       createdAt: r.latest_po_created_at || r.created_at,
       outboundId: r.id,
       markupData: safeParseJson(r.markup_data),
+      calculationData: safeParseJson(r.calculation_data),
       isPrinted: !!r.is_printed,
       outboundDate: r.outbound_date,
       invoiceNo: r.invoice_no,
@@ -111,7 +113,8 @@ router.get('/', async (req, res) => {
       isFinancialsLocked: !!r.is_financials_locked,
       shippingImgUrls: safeParseJsonArray(r.shipping_img_url),
       paymentImgUrls: safeParseJsonArray(r.payment_img_url),
-      receiptImgUrls: safeParseJsonArray(r.receipt_img_urls)
+      receiptImgUrls: safeParseJsonArray(r.receipt_img_urls),
+      purchaseReceiptImgUrls: safeParseJsonArray(r.purchase_receipt_img_urls)
     }));
 
     res.json(formatted);
@@ -124,19 +127,25 @@ router.get('/', async (req, res) => {
 // POST /api/outbound/:seq_no
 router.post('/:seq_no', async (req, res) => {
   const seqNo = req.params.seq_no;
-  const { markupData } = req.body;
+  const { markupData, calculationData } = req.body;
   try {
     const existing = await db('outbound_orders').where({ order_sequence_no: seqNo }).first();
+    const updateData: Record<string, any> = {
+      markup_data: JSON.stringify(markupData),
+      updated_at: db.fn.now()
+    };
+    if (calculationData !== undefined) {
+      updateData.calculation_data = JSON.stringify(Array.isArray(calculationData) ? calculationData : []);
+    }
+
     if (existing) {
-      await db('outbound_orders').where({ order_sequence_no: seqNo }).update({
-        markup_data: JSON.stringify(markupData),
-        updated_at: db.fn.now()
-      });
+      await db('outbound_orders').where({ order_sequence_no: seqNo }).update(updateData);
     } else {
       await db('outbound_orders').insert({
         id: crypto.randomUUID(),
         order_sequence_no: seqNo,
         markup_data: JSON.stringify(markupData),
+        calculation_data: calculationData === undefined ? null : JSON.stringify(Array.isArray(calculationData) ? calculationData : []),
         is_printed: false
       });
     }
@@ -172,7 +181,7 @@ router.put('/:seq_no/print', async (req, res) => {
 // POST /api/outbound/:seq_no/financials
 router.post('/:seq_no/financials', safeUpload, async (req, res) => {
   const seqNo = req.params.seq_no;
-  const { invoiceNo, isInvoiced, isPaid, existingShippingImgs, existingPaymentImgs, existingReceiptImgs } = req.body;
+  const { invoiceNo, isInvoiced, isPaid, existingShippingImgs, existingPaymentImgs, existingReceiptImgs, existingPurchaseReceiptImgs } = req.body;
   const files = req.files as { [fieldname: string]: Express.Multer.File[] };
   
   const cleanupUploadedFiles = async () => {
@@ -192,6 +201,7 @@ router.post('/:seq_no/financials', safeUpload, async (req, res) => {
     const oldShippingUrls = safeParseJsonArray(existing.shipping_img_url);
     const oldPaymentUrls = safeParseJsonArray(existing.payment_img_url);
     const oldReceiptUrls = safeParseJsonArray(existing.receipt_img_urls);
+    const oldPurchaseReceiptUrls = safeParseJsonArray(existing.purchase_receipt_img_urls);
 
     const inInvoicedBool = isInvoiced === 'true';
     const updateData: any = {
@@ -220,11 +230,18 @@ router.post('/:seq_no/financials', safeUpload, async (req, res) => {
     }
     updateData.receipt_img_urls = JSON.stringify(receiptUrls);
 
+    const purchaseReceiptUrls = safeParseJsonArray(existingPurchaseReceiptImgs);
+    if (files?.purchaseReceiptImg?.length) {
+      files.purchaseReceiptImg.forEach(f => purchaseReceiptUrls.push(`/uploads/${f.filename}`));
+    }
+    updateData.purchase_receipt_img_urls = JSON.stringify(purchaseReceiptUrls);
+
     await db('outbound_orders').where({ order_sequence_no: seqNo }).update(updateData);
 
     deleteUnusedFiles(oldShippingUrls, shippingUrls);
     deleteUnusedFiles(oldPaymentUrls, paymentUrls);
     deleteUnusedFiles(oldReceiptUrls, receiptUrls);
+    deleteUnusedFiles(oldPurchaseReceiptUrls, purchaseReceiptUrls);
 
     res.json({ message: '财务信息更新成功' });
   } catch (err: any) {
@@ -245,6 +262,7 @@ router.post('/:seq_no/financials/revoke', async (req, res) => {
     const oldShippingUrls = safeParseJsonArray(existing.shipping_img_url);
     const oldPaymentUrls = safeParseJsonArray(existing.payment_img_url);
     const oldReceiptUrls = safeParseJsonArray(existing.receipt_img_urls);
+    const oldPurchaseReceiptUrls = safeParseJsonArray(existing.purchase_receipt_img_urls);
 
     await db('outbound_orders').where({ order_sequence_no: seqNo }).update({
       invoice_no: null,
@@ -254,12 +272,14 @@ router.post('/:seq_no/financials/revoke', async (req, res) => {
       shipping_img_url: JSON.stringify([]),
       payment_img_url: JSON.stringify([]),
       receipt_img_urls: JSON.stringify([]),
+      purchase_receipt_img_urls: JSON.stringify([]),
       updated_at: db.fn.now()
     });
 
     deleteUnusedFiles(oldShippingUrls, []);
     deleteUnusedFiles(oldPaymentUrls, []);
     deleteUnusedFiles(oldReceiptUrls, []);
+    deleteUnusedFiles(oldPurchaseReceiptUrls, []);
 
     res.json({ message: '财务信息已撤回' });
   } catch (err: any) {

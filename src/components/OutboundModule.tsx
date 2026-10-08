@@ -10,6 +10,42 @@ interface OutboundModuleProps {
   currentUser: User;
 }
 
+const roundOutboundValue = (value: any) => {
+  const number = new BigNumber(value ?? 0);
+  return number.isFinite() ? number.toFixed(2) : '0.00';
+};
+
+const buildCalculationData = (details: any[], savedMarkup: any[]) => details.map((item: any) => {
+  const saved = savedMarkup.find((entry: any) => entry.materialId === item.materialId);
+  const quantity = roundOutboundValue(item.quantityNeeded ?? item.qty);
+  const inboundUnitPrice = roundOutboundValue(item.price ?? item.inboundPrice ?? 0);
+  const unitPrice = roundOutboundValue(saved?.outboundPrice ?? item.outboundPrice ?? 0);
+  const inboundAmount = roundOutboundValue(new BigNumber(quantity).times(inboundUnitPrice));
+  const amount = roundOutboundValue(new BigNumber(quantity).times(unitPrice));
+  const profit = roundOutboundValue(new BigNumber(amount).minus(inboundAmount));
+
+  return {
+    materialId: item.materialId,
+    sku: item.materialSku || item.sku || '',
+    quantity,
+    inboundUnitPrice,
+    unitPrice,
+    inboundAmount,
+    amount,
+    profit
+  };
+});
+
+const getCalculationData = (details: any[], savedMarkup: any[], savedCalculationData: any[]) => {
+  const fallback = buildCalculationData(details, savedMarkup);
+  if (!Array.isArray(savedCalculationData) || savedCalculationData.length === 0) {
+    return fallback;
+  }
+
+  const savedByMaterialId = new Map(savedCalculationData.map((item: any) => [item.materialId, item]));
+  return fallback.map((item: any) => savedByMaterialId.get(item.materialId) || item);
+};
+
 export default function OutboundModule({ currentUser }: OutboundModuleProps) {
   const getSequenceNo = (po: any) => String(po.orderSequenceNo || po.id || '').trim();
 
@@ -37,7 +73,9 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
     existingPaymentUrls: [],
     paymentFiles: [],
     existingReceiptUrls: [],
-    receiptFiles: []
+    receiptFiles: [],
+    existingPurchaseReceiptUrls: [],
+    purchaseReceiptFiles: []
   });
   const [isFinSaving, setIsFinSaving] = useState(false);
   const [bulkProfitInput, setBulkProfitInput] = useState('');
@@ -174,13 +212,24 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
         profit: d.profitInput,
         outboundPrice: d.outboundPrice
       }));
+      const calculationData = buildCalculationData(
+        shipDetails.map(d => ({
+          materialId: d.materialId,
+          materialSku: d.sku,
+          quantityNeeded: d.qty,
+          price: d.inboundPrice,
+          totalCost: d.totalCost
+        })),
+        markupData
+      );
 
-      await api.post(`/outbound/${encodeURIComponent(String(shipTargetPO.orderSequenceNo || shipTargetPO.id || '').trim())}`, { markupData });
+      await api.post(`/outbound/${encodeURIComponent(String(shipTargetPO.orderSequenceNo || shipTargetPO.id || '').trim())}`, { markupData, calculationData });
       
       const poToPrint = {
         ...shipTargetPO,
         outboundId: shipTargetPO.outboundId || 'new',
-        markupData: markupData
+        markupData,
+        calculationData
       };
 
       showToast('出库单已成功保存', 'success');
@@ -202,16 +251,19 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
       const details = mergeOrderItems(Array.isArray(res.data) ? res.data : []);
       
       const savedMarkup = Array.isArray(po.markupData) ? po.markupData : [];
+      const calculationData = getCalculationData(details, savedMarkup, po.calculationData);
+      const calculationByMaterialId = new Map(calculationData.map((item: any) => [item.materialId, item]));
 
       const printableDetails = details.map(d => {
         const existing = savedMarkup.find((m: any) => m.materialId === d.materialId);
         return {
           ...d,
-          outboundPrice: existing ? existing.outboundPrice : 0
+          outboundPrice: existing ? existing.outboundPrice : 0,
+          calculationData: calculationByMaterialId.get(d.materialId)
         };
       });
 
-      setPrintTargetPO({ ...po, items: printableDetails });
+      setPrintTargetPO({ ...po, calculationData, items: printableDetails });
       setPrintModalOpen(true);
     } catch (err) {
       showToast('获取打印信息失败', 'err');
@@ -237,19 +289,9 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
       const res = await api.get(`/orders/${encodeURIComponent(seqNo)}/items`);
       const details = mergeOrderItems(Array.isArray(res.data) ? res.data : []);
       const savedMarkup = Array.isArray(po.markupData) ? po.markupData : [];
-
-      let totalIn = new BigNumber(0);
-      let totalOut = new BigNumber(0);
-
-      details.forEach((d: any) => {
-        const existing = savedMarkup.find((m: any) => m.materialId === d.materialId);
-        const outPrice = new BigNumber(existing ? existing.outboundPrice : 0);
-        const qty = new BigNumber(d.quantityNeeded || 0);
-        
-        // 直接使用合并好的总成本进行累加，避免单价*数量的精度差
-        totalIn = totalIn.plus(new BigNumber(d.totalCost || 0));
-        totalOut = totalOut.plus(outPrice.times(qty));
-      });
+      const calculationData = getCalculationData(details, savedMarkup, po.calculationData);
+      const totalIn = calculationData.reduce((sum: BigNumber, item: any) => sum.plus(item.inboundAmount), new BigNumber(0));
+      const totalOut = calculationData.reduce((sum: BigNumber, item: any) => sum.plus(item.amount), new BigNumber(0));
 
       const absoluteProfit = totalOut.minus(totalIn);
       const margin = totalIn.gt(0) ? absoluteProfit.dividedBy(totalIn).times(100) : new BigNumber(0);
@@ -260,7 +302,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
         profit: absoluteProfit.toNumber(), 
         margin: margin.toNumber() 
       });
-      setFinTargetPO(po);
+      setFinTargetPO({ ...po, calculationData });
       setFinData({
         invoiceNo: po.invoiceNo || '',
         isInvoiced: po.isInvoiced || false,
@@ -268,9 +310,11 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
         shippingFiles: [],
         paymentFiles: [],
         receiptFiles: [],
+        purchaseReceiptFiles: [],
         existingShippingUrls: po.shippingImgUrls || [],
         existingPaymentUrls: po.paymentImgUrls || [],
         existingReceiptUrls: po.receiptImgUrls || [],
+        existingPurchaseReceiptUrls: po.purchaseReceiptImgUrls || [],
       });
       setFinModalOpen(true);
     } catch (err) {
@@ -309,13 +353,15 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
         currentMaterials.map((material: any) => [String(material.sku || '').trim().toLowerCase(), material])
       );
       const savedMarkup = Array.isArray(finTargetPO.markupData) ? finTargetPO.markupData : [];
+      const calculationData = getCalculationData(details, savedMarkup, finTargetPO.calculationData);
+      const calculationByMaterialId = new Map(calculationData.map((item: any) => [item.materialId, item]));
       const exportRows = details.map((item: any) => {
         const sku = String(item.materialSku || '').trim();
         const material = materialBySku.get(sku.toLowerCase());
-        const saved = savedMarkup.find((entry: any) => entry.materialId === item.materialId);
-        const quantity = Number(new BigNumber(item.quantityNeeded || 0).toFixed(2));
-        const unitPrice = Number(new BigNumber(saved?.outboundPrice || 0).toFixed(2));
-        const amount = Number(new BigNumber(item.quantityNeeded || 0).times(saved?.outboundPrice || 0).toFixed(2));
+        const calculation = calculationByMaterialId.get(item.materialId);
+        const quantity = Number(calculation?.quantity || 0);
+        const unitPrice = Number(calculation?.unitPrice || 0);
+        const amount = Number(calculation?.amount || 0);
 
         return [
           material?.invoiceItemName || '',
@@ -373,10 +419,12 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
       formData.append('existingShippingImgs', JSON.stringify(finData.existingShippingUrls));
       formData.append('existingPaymentImgs', JSON.stringify(finData.existingPaymentUrls));
       formData.append('existingReceiptImgs', JSON.stringify(finData.existingReceiptUrls));
+      formData.append('existingPurchaseReceiptImgs', JSON.stringify(finData.existingPurchaseReceiptUrls));
 
       finData.shippingFiles.forEach(file => formData.append('shippingImg', file));
       finData.paymentFiles.forEach(file => formData.append('paymentImg', file));
       finData.receiptFiles.forEach(file => formData.append('receiptImg', file));
+      finData.purchaseReceiptFiles.forEach(file => formData.append('purchaseReceiptImg', file));
 
       await api.post(`/outbound/${encodeURIComponent(seqNo)}/financials`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
@@ -448,23 +496,30 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
     currentPage * itemsPerPage
   );
 
-  const totalInbound = shipDetails.reduce((sum, item) => {
-    return sum.plus(new BigNumber(item.totalCost || 0));
+  const shipCalculationData = buildCalculationData(
+    shipDetails.map(item => ({
+      materialId: item.materialId,
+      materialSku: item.sku,
+      quantityNeeded: item.qty,
+      price: item.inboundPrice,
+      totalCost: item.totalCost
+    })),
+    shipDetails.map(item => ({ materialId: item.materialId, outboundPrice: item.outboundPrice }))
+  );
+
+  const totalInbound = shipCalculationData.reduce((sum, item) => {
+    return sum.plus(item.inboundAmount);
   }, new BigNumber(0));
 
-  const totalOutbound = shipDetails.reduce((sum, item) => {
-    const p = new BigNumber(item.outboundPrice);
-    const q = new BigNumber(item.qty || 0);
-    return sum.plus(p.times(q));
+  const totalOutbound = shipCalculationData.reduce((sum, item) => {
+    return sum.plus(item.amount);
   }, new BigNumber(0));
 
   const absoluteProfit = totalOutbound.minus(totalInbound);
   const profitMargin = totalInbound.gt(0) ? absoluteProfit.dividedBy(totalInbound).times(100) : new BigNumber(0);
 
   const printGrandTotal = printTargetPO?.items?.reduce((sum: BigNumber, item: any) => {
-    const p = new BigNumber(item.outboundPrice || 0);
-    const q = new BigNumber(item.quantityNeeded || 0);
-    return sum.plus(p.times(q));
+    return sum.plus(item.calculationData?.amount || 0);
   }, new BigNumber(0)) || new BigNumber(0);
 
   return (
@@ -881,7 +936,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
               </div>
 
               {/* Section B, C, D in Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
                 
                 {/* Shipping */}
                 <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
@@ -925,7 +980,49 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                   <p className="text-[10px] text-slate-400 mt-2">最多上传 3 张图片</p>
                 </div>
 
-                {/* Receipt (New) */}
+                {/* Purchase Receipt */}
+                <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
+                  <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-4 text-sm">采购收据图片</h4>
+                  <div className="flex gap-2 flex-wrap mb-4">
+                    {finData.existingPurchaseReceiptUrls.map((url, i) => (
+                      <div key={`purchase-receipt-ex-${i}`} className="relative h-20 w-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center group shrink-0">
+                        <img src={url} alt="Purchase receipt" className="w-full h-full object-cover cursor-zoom-in" onClick={() => setZoomImgUrl(url)} />
+                        {!finTargetPO.isFinancialsLocked && (
+                          <button onClick={() => setFinData(p => ({ ...p, existingPurchaseReceiptUrls: p.existingPurchaseReceiptUrls.filter((_, idx) => idx !== i) }))} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition shadow"><XCircle className="h-4 w-4" /></button>
+                        )}
+                      </div>
+                    ))}
+                    {finData.purchaseReceiptFiles.map((file, i) => (
+                      <div key={`purchase-receipt-new-${i}`} className="relative h-20 w-20 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 flex items-center justify-center group shrink-0">
+                        <img src={URL.createObjectURL(file)} alt="Purchase receipt preview" className="w-full h-full object-cover cursor-zoom-in" onClick={() => setZoomImgUrl(URL.createObjectURL(file))} />
+                        {!finTargetPO.isFinancialsLocked && (
+                          <button onClick={() => setFinData(p => ({ ...p, purchaseReceiptFiles: p.purchaseReceiptFiles.filter((_, idx) => idx !== i) }))} className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition shadow"><XCircle className="h-4 w-4" /></button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={finTargetPO.isFinancialsLocked || (finData.existingPurchaseReceiptUrls.length + finData.purchaseReceiptFiles.length >= 3)}
+                    onChange={e => {
+                      const files = Array.from(e.target.files || []);
+                      if (files.length) {
+                        const maxAllowed = 3 - (finData.existingPurchaseReceiptUrls.length + finData.purchaseReceiptFiles.length);
+                        const toAdd = files.slice(0, maxAllowed);
+                        if (toAdd.length) {
+                          setFinData(prev => ({ ...prev, purchaseReceiptFiles: [...prev.purchaseReceiptFiles, ...toAdd] }));
+                        }
+                      }
+                      e.target.value = '';
+                    }}
+                    className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-2">最多上传 3 张图片</p>
+                </div>
+
+                {/* Receipt (Existing) */}
                 <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
                   <h4 className="font-bold text-slate-700 dark:text-slate-300 mb-4 text-sm">入库单签字</h4>
                   <div className="flex gap-2 flex-wrap mb-4">
@@ -1151,14 +1248,14 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                             <td className="p-2 border border-slate-200 font-mono font-bold">{item.materialSku}</td>
                             <td className="p-2 border border-slate-200">{item.materialName}</td>
                             <td className="print-outbound-nowrap p-2 border border-slate-200 text-right font-mono font-bold">
-                              {Number(item.quantityNeeded || 0).toFixed(4)} {item.unit}
+                              {Number(item.calculationData?.quantity ?? item.quantityNeeded ?? 0).toFixed(4)} {item.unit}
                             </td>
                             {/* CRITICAL MASKING: ONLY SHOW OUTBOUND PRICE */}
                             <td className="print-outbound-nowrap p-2 border border-slate-200 text-right font-mono font-bold text-lg">
-                              ¥{Number(item.outboundPrice || 0).toFixed(4)}
+                              ¥{Number(item.calculationData?.unitPrice ?? item.outboundPrice ?? 0).toFixed(4)}
                             </td>
                             <td className="print-outbound-nowrap p-2 border border-slate-200 text-right font-mono font-bold text-lg text-slate-800">
-                              ¥{(Number(item.outboundPrice || 0) * (parseFloat(item.quantityNeeded) || 0)).toFixed(4)}
+                              ¥{Number(item.calculationData?.amount ?? 0).toFixed(4)}
                             </td>
                          </tr>
                       ))}
