@@ -86,6 +86,16 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
   const [countdownValue, setCountdownValue] = useState(3);
   const [countdownAction, setCountdownAction] = useState<'save' | 'revoke' | null>(null);
 
+  useEffect(() => {
+    if (!countdownModalOpen || countdownValue <= 0) return;
+
+    const timer = window.setTimeout(() => {
+      setCountdownValue(value => Math.max(0, value - 1));
+    }, 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [countdownModalOpen, countdownValue]);
+
   const [printModalOpen, setPrintModalOpen] = useState(false);
   const [printTargetPO, setPrintTargetPO] = useState<any>(null);
   const [finMetrics, setFinMetrics] = useState<any>({ qty: 0, inbound: 0, outbound: 0, profit: 0 });

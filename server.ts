@@ -18,6 +18,25 @@ const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
+const logSystemError = (entry: Record<string, unknown>) => {
+  console.error(`[SYSTEM_ERROR] ${JSON.stringify({ timestamp: new Date().toISOString(), ...entry })}`);
+};
+
+app.use((req, res, next) => {
+  res.on('finish', () => {
+    if (res.statusCode < 400 || req.path === '/api/errors') return;
+    logSystemError({
+      source: 'http',
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      username: (req as any).user?.username,
+      ip: req.ip
+    });
+  });
+  next();
+});
+
 const uploadDir = path.join(process.cwd(), 'uploads');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
@@ -52,6 +71,22 @@ const requireAuth = (req: Request, res: Response, next: NextFunction) => {
   }
 };
 
+app.post('/api/errors', requireAuth, (req, res) => {
+  const { source, message, stack, url, method, status } = req.body || {};
+  logSystemError({
+    source: 'client',
+    clientSource: typeof source === 'string' ? source.slice(0, 80) : 'unknown',
+    message: typeof message === 'string' ? message.slice(0, 1000) : 'Unknown client error',
+    stack: typeof stack === 'string' ? stack.slice(0, 4000) : undefined,
+    url: typeof url === 'string' ? url.slice(0, 300) : undefined,
+    method: typeof method === 'string' ? method.slice(0, 20) : undefined,
+    status: Number.isInteger(status) ? status : undefined,
+    username: (req as any).user?.username,
+    ip: req.ip
+  });
+  res.status(204).end();
+});
+
 // Protected API Routes
 app.use('/api/materials', requireAuth, materialsRouter);
 app.use('/api/products', requireAuth, productsRouter);
@@ -78,6 +113,7 @@ import fs from 'fs';
 app.use((err: any, req: Request, res: Response, next: NextFunction) => {
   const timestamp = new Date().toISOString();
   const logMessage = `[${timestamp}] - [${req.method} ${req.url}] - [${err.message}] \n ${err.stack} \n\n`;
+  logSystemError({ source: 'express', method: req.method, path: req.path, message: err.message, stack: err.stack });
   
   fs.stat('error.log', (errStat, stats) => {
     if (!errStat && stats.size > 5 * 1024 * 1024) {
