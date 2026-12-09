@@ -75,7 +75,11 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
     existingReceiptUrls: [],
     receiptFiles: [],
     existingPurchaseReceiptUrls: [],
-    purchaseReceiptFiles: []
+    purchaseReceiptFiles: [],
+    originalShippingUrls: [],
+    originalPaymentUrls: [],
+    originalReceiptUrls: [],
+    originalPurchaseReceiptUrls: []
   });
   const [isFinSaving, setIsFinSaving] = useState(false);
   const [bulkProfitInput, setBulkProfitInput] = useState('');
@@ -325,6 +329,10 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
         existingPaymentUrls: po.paymentImgUrls || [],
         existingReceiptUrls: po.receiptImgUrls || [],
         existingPurchaseReceiptUrls: po.purchaseReceiptImgUrls || [],
+        originalShippingUrls: po.shippingImgUrls || [],
+        originalPaymentUrls: po.paymentImgUrls || [],
+        originalReceiptUrls: po.receiptImgUrls || [],
+        originalPurchaseReceiptUrls: po.purchaseReceiptImgUrls || []
       });
       setFinModalOpen(true);
     } catch (err) {
@@ -430,6 +438,10 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
       formData.append('existingPaymentImgs', JSON.stringify(finData.existingPaymentUrls));
       formData.append('existingReceiptImgs', JSON.stringify(finData.existingReceiptUrls));
       formData.append('existingPurchaseReceiptImgs', JSON.stringify(finData.existingPurchaseReceiptUrls));
+      formData.append('existingShippingImgsSnapshot', JSON.stringify(finData.originalShippingUrls));
+      formData.append('existingPaymentImgsSnapshot', JSON.stringify(finData.originalPaymentUrls));
+      formData.append('existingReceiptImgsSnapshot', JSON.stringify(finData.originalReceiptUrls));
+      formData.append('existingPurchaseReceiptImgsSnapshot', JSON.stringify(finData.originalPurchaseReceiptUrls));
 
       finData.shippingFiles.forEach(file => formData.append('shippingImg', file));
       finData.paymentFiles.forEach(file => formData.append('paymentImg', file));
@@ -460,7 +472,12 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
     }
     setIsFinSaving(true);
     try {
-      await api.post(`/outbound/${encodeURIComponent(seqNo)}/financials/revoke`);
+      await api.post(`/outbound/${encodeURIComponent(seqNo)}/financials/revoke`, {
+        existingShippingImgsSnapshot: JSON.stringify(finTargetPO.shippingImgUrls || []),
+        existingPaymentImgsSnapshot: JSON.stringify(finTargetPO.paymentImgUrls || []),
+        existingReceiptImgsSnapshot: JSON.stringify(finTargetPO.receiptImgUrls || []),
+        existingPurchaseReceiptImgsSnapshot: JSON.stringify(finTargetPO.purchaseReceiptImgUrls || [])
+      });
       showToast('财务记录已撤回，出库修改权限已解锁', 'success');
       await loadData();
       setFinModalOpen(false);
@@ -1015,11 +1032,11 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                     type="file"
                     accept="image/*"
                     multiple
-                    disabled={finTargetPO.isFinancialsLocked || (finData.existingPurchaseReceiptUrls.length + finData.purchaseReceiptFiles.length >= 3)}
+                    disabled={finTargetPO.isFinancialsLocked || (finData.existingPurchaseReceiptUrls.length + finData.purchaseReceiptFiles.length >= 10)}
                     onChange={e => {
                       const files = Array.from(e.target.files || []);
                       if (files.length) {
-                        const maxAllowed = 3 - (finData.existingPurchaseReceiptUrls.length + finData.purchaseReceiptFiles.length);
+                        const maxAllowed = 10 - (finData.existingPurchaseReceiptUrls.length + finData.purchaseReceiptFiles.length);
                         const toAdd = files.slice(0, maxAllowed);
                         if (toAdd.length) {
                           setFinData(prev => ({ ...prev, purchaseReceiptFiles: [...prev.purchaseReceiptFiles, ...toAdd] }));
@@ -1029,7 +1046,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                     }}
                     className="block w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-50 file:text-amber-700 hover:file:bg-amber-100 disabled:opacity-50 disabled:cursor-not-allowed"
                   />
-                  <p className="text-[10px] text-slate-400 mt-2">最多上传 3 张图片</p>
+                  <p className="text-[10px] text-slate-400 mt-2">最多保留 10 张图片</p>
                 </div>
 
                 {/* Receipt (Existing) */}
