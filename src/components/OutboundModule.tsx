@@ -10,6 +10,13 @@ interface OutboundModuleProps {
   currentUser: User;
 }
 
+const financialImageFields = [
+  ['发货图', 'shippingImgUrls'],
+  ['采购收据图片', 'purchaseReceiptImgUrls'],
+  ['入库单签字', 'receiptImgUrls'],
+  ['支付凭证', 'paymentImgUrls']
+] as const;
+
 const roundOutboundValue = (value: any) => {
   const number = new BigNumber(value ?? 0);
   return number.isFinite() ? number.toFixed(2) : '0.00';
@@ -693,6 +700,7 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                     <th className="p-4 text-xs font-semibold text-slate-500">成品款式与SKU</th>
                     <th className="p-4 text-xs font-semibold text-slate-500 text-right">供给(双)</th>
                     <th className="p-4 text-xs font-semibold text-slate-500 text-center whitespace-nowrap">出库状态</th>
+                    <th className="p-4 text-xs font-semibold text-slate-500 whitespace-nowrap">财务进度</th>
                     <th className="p-4 text-xs font-semibold text-slate-500 text-center whitespace-nowrap">操作</th>
                   </tr>
                 </thead>
@@ -724,6 +732,31 @@ export default function OutboundModule({ currentUser }: OutboundModuleProps) {
                           {po.isPrinted && (
                              <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-sm font-bold border border-blue-200 whitespace-nowrap">已打印</span>
                           )}
+                        </div>
+                      </td>
+                      <td className="p-4 text-xs">
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1">
+                          {financialImageFields.map(([label, field]) => {
+                            const urls = po[field];
+                            const count = Array.isArray(urls)
+                              ? urls.filter(url => typeof url === 'string' && url.trim()).length
+                              : 0;
+                            return (
+                              <div key={field} className="whitespace-nowrap text-slate-600">
+                                {label} <span className={count ? 'font-semibold text-emerald-700' : 'text-slate-500'}>
+                                  {count ? `已上传 ${count} 张` : '待上传'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                          <div className="col-span-2 flex items-baseline gap-2 text-slate-600">
+                            <span className="whitespace-nowrap">
+                              发票管理 <span className={po.isInvoiced ? 'font-semibold text-emerald-700' : 'text-slate-500'}>
+                                {po.isInvoiced ? '已开票' : '待开票'}
+                              </span>
+                            </span>
+                            {po.invoiceNo?.trim() && <span className="break-all font-mono">{po.invoiceNo.trim()}</span>}
+                          </div>
                         </div>
                       </td>
                       <td className="p-4 text-center">
